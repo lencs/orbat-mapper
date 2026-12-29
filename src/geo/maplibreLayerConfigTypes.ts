@@ -2,6 +2,7 @@
  * Types for MapLibre basemap and elevation configuration loaded from /config/maplibreConfig.json.
  */
 import type { StyleSpecification } from "maplibre-gl";
+import type { PhosphorPaletteName } from "@/geo/phosphorBasemap/palette";
 
 interface BaseMlLayerConfig {
   /** Unique identifier. Used as the basemap id in the UI and as the MapLibre source id. */
@@ -48,12 +49,61 @@ export interface MlAtlasLayerConfig extends BaseMlLayerConfig {
   glyphs?: string;
 }
 
-/** The Protomaps basemap presets a vector PMTiles archive can be styled with. */
-export const BASEMAP_FLAVORS = ["light", "dark", "white", "black", "grayscale"] as const;
+/** The Protomaps basemap presets. */
+export const PROTOMAPS_FLAVORS = [
+  "light",
+  "dark",
+  "white",
+  "black",
+  "grayscale",
+] as const;
+
+export type ProtomapsFlavor = (typeof PROTOMAPS_FLAVORS)[number];
+
+/**
+ * The styles a vector PMTiles archive can be drawn with: the Protomaps presets, plus the
+ * Phosphor looks (`@/geo/phosphorBasemap`), which are their own layer set rather than a
+ * Protomaps colour preset.
+ */
+export const BASEMAP_FLAVORS = [
+  ...PROTOMAPS_FLAVORS,
+  "phosphor",
+  "phosphor-amber",
+] as const;
 
 export type BasemapFlavor = (typeof BASEMAP_FLAVORS)[number];
 
+/** Menu label for each flavour. */
+export const BASEMAP_FLAVOR_LABELS: Record<BasemapFlavor, string> = {
+  light: "Light",
+  dark: "Dark",
+  white: "White",
+  black: "Black",
+  grayscale: "Grayscale",
+  phosphor: "Phosphor",
+  "phosphor-amber": "Phosphor amber",
+};
+
 export const DEFAULT_BASEMAP_FLAVOR: BasemapFlavor = "light";
+
+/** The Phosphor palette each Phosphor flavour draws with. */
+export const PHOSPHOR_FLAVOR_PALETTES = {
+  phosphor: "green",
+  "phosphor-amber": "amber",
+} as const satisfies Partial<Record<BasemapFlavor, PhosphorPaletteName>>;
+
+export function phosphorFlavorPalette(
+  flavor: BasemapFlavor,
+): PhosphorPaletteName | undefined {
+  return (
+    PHOSPHOR_FLAVOR_PALETTES as Partial<Record<BasemapFlavor, PhosphorPaletteName>>
+  )[flavor];
+}
+
+/** The id of the one layer a raster basemap's style draws. */
+export function rasterBasemapLayerId(name: string): string {
+  return `${name}-raster`;
+}
 
 export function isBasemapFlavor(value: unknown): value is BasemapFlavor {
   return BASEMAP_FLAVORS.includes(value as BasemapFlavor);

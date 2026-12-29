@@ -129,12 +129,15 @@ function mountDetails(
     controlMeasureEditFeatureId: ref<string | number | null>(
       editingShape ? item.id : null,
     ),
+    controlMeasureLiveShape: ref<object | null>(null),
     controlMeasureLabelDrag: ref(false),
     controlMeasureWidthGrips: ref(false),
     controlMeasureSupportsWidthGrips: ref(item.graphicKind === "main-attack"),
     controlMeasureCanResetVertexWidths: ref(false),
     setControlMeasureWidthGrips: vi.fn(),
     resetControlMeasureVertexWidths: vi.fn(),
+    controlMeasureCanReverse: ref(false),
+    reverseControlMeasure: vi.fn(),
     setControlMeasureLabelDrag: vi.fn(),
     cancel: vi.fn(),
     startControlMeasureEdit: vi.fn(),
@@ -192,6 +195,15 @@ describe("ControlMeasureDetails tabs", () => {
     expect(wrapper.find('[aria-label="Toggle width grips"]').exists()).toBe(false);
   });
 
+  it("offers Reverse direction only when the edit can run the other way", async () => {
+    const { wrapper, scenarioDraw } = mountDetails({ graphicKind: "main-attack" }, true);
+    expect(wrapper.find('[aria-label="Reverse direction"]').exists()).toBe(false);
+    scenarioDraw.controlMeasureCanReverse.value = true;
+    await nextTick();
+    await wrapper.get('[aria-label="Reverse direction"]').trigger("click");
+    expect(scenarioDraw.reverseControlMeasure).toHaveBeenCalledOnce();
+  });
+
   it("shows styling, amplifier, details and state tabs, with Debug gated by debug mode", async () => {
     const uiStore = useUiStore();
     const tabStore = useTabStore();
@@ -219,6 +231,21 @@ describe("ControlMeasureDetails tabs", () => {
     uiStore.debugMode = false;
     await nextTick();
     expect(tabStore.controlMeasureDetailsTab).toBe(0);
+  });
+
+  it("builds option edits on the open edit's options, not the stored ones", async () => {
+    const { wrapper, scenarioDraw } = mountDetails(
+      { graphicKind: "ellipse", options: { radiusX: 1000 } },
+      true,
+    );
+    scenarioDraw.controlMeasureLiveShape.value = {
+      controlPoints: [[10, 60]],
+      options: { radiusX: 2500 },
+    };
+    await nextTick();
+    expect(wrapper.findComponent(ControlMeasureAmplifiersStub).props("options")).toEqual({
+      radiusX: 2500,
+    });
   });
 
   it("falls back from a remembered Debug tab when mounting outside debug mode", () => {

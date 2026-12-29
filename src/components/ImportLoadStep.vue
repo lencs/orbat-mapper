@@ -22,6 +22,7 @@ import {
 import { convertGpxToGeoJSON } from "@/importexport/gpx";
 import { useDragStore } from "@/stores/dragStore";
 import type { OrbatGeneratorOrbat, SpatialIllusionsOrbat } from "@/types/externalModels";
+import type { OdinExport } from "@/importexport/odin/odinJson";
 import { getErrorMessage, isUrl } from "@/utils";
 import type { FeatureCollection } from "geojson";
 import ImportLoadStepBrowser from "@/modules/scenarioeditor/ImportLoadStepBrowser.vue";
@@ -61,6 +62,7 @@ const formatItems: SelectItem<ImportFormat>[] = [
   { label: "Order of Battle Generator", value: "orbatgenerator" },
   { label: "KML/KMZ", value: "kml" },
   { label: "XLSX", value: "xlsx" },
+  { label: "DATE World (ODIN) JSON", value: "odin" },
 ];
 
 type InputSource = "file" | "url" | "browser" | "string";
@@ -109,7 +111,8 @@ const isGeojson = computed(() => form.value.format === "geojson");
 const isGpx = computed(() => form.value.format === "gpx");
 const isUnitGenerator = computed(() => form.value.format === "unitgenerator");
 const isOrbatGenerator = computed(() => form.value.format === "orbatgenerator");
-const { importMilxString, importJsonString } = useScenarioImport();
+const isOdin = computed(() => form.value.format === "odin");
+const { importMilxStrings, importJsonString } = useScenarioImport();
 
 async function onBrowserLoad(data: Scenario) {
   fileInfo.value = {
@@ -142,7 +145,9 @@ async function onLoad() {
 
 async function loadFormat(format: ImportFormat) {
   if (format === "milx" && stringSource.value) {
-    const data = await importMilxString(stringSource.value);
+    const data = await importMilxStrings(
+      fileInfo.value?.milxSources ?? [stringSource.value],
+    );
     send({ message: `Loaded data as ${format}` });
     emit("loaded", "milx", data, fileInfo.value!);
   }
@@ -194,6 +199,12 @@ async function loadFormat(format: ImportFormat) {
     const data = importJsonString<OrbatGeneratorOrbat>(stringSource.value);
     send({ message: `Loaded data as ${format}` });
     emit("loaded", "orbatgenerator", data, fileInfo.value!);
+  }
+
+  if (format === "odin" && stringSource.value) {
+    const data = importJsonString<OdinExport>(stringSource.value);
+    send({ message: `Loaded data as ${format}` });
+    emit("loaded", "odin", data, fileInfo.value);
   }
 
   if (format === "orbatmapper" && stringSource.value) {
@@ -375,6 +386,11 @@ onMounted(() => {
             Import ORBAT generated with
             <a href="https://www.orbatgenerator.com/" target="_blank"
               >Order of Battle Generator</a
+            >.
+          </p>
+          <p v-else-if="isOdin">
+            Import a force structure exported with IOA Data Only from
+            <a href="https://odin.tradoc.army.mil/DATEWORLD" target="_blank">DATE World</a
             >.
           </p>
         </div>

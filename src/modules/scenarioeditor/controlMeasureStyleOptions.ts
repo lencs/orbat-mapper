@@ -9,7 +9,7 @@
  * control measure with an authored colour on a doctrinal kind still renders with it.
  * Nothing here may ever be consulted by the store or by `toControlMeasure`.
  *
- * Stroke width follows `paints.stroke`; colour and fill remain restricted by entity
+ * Stroke width follows the library's `paintsStroke`; colour and fill remain restricted by entity
  * and fill capability. Everything is derived from the library's own metadata, so
  * there is no parallel list of kinds or patterns to drift out of step with the
  * registry.
@@ -17,6 +17,7 @@
 import {
   CONTROL_MEASURE_METADATA,
   getDefaultOptions,
+  paintsStroke,
   resolveParameterSemanticRole,
   resolveSizePair,
 } from "@orbat-mapper/control-measures";
@@ -84,19 +85,60 @@ export function effectiveControlMeasureOptions(
  * The doctrinal generator parameters a kind offers, already narrowed by the descriptor's
  * own `visibleWhen`. Both the amplifier panel and its empty-state check read this, so the
  * section and its "nothing here" message can never disagree.
+ *
+ * `includeContent` adds the content parameters that are not free text (such as an air
+ * corridor's units and information box switch). The draw-defaults toolbar leaves them
+ * out, since `newControlMeasureDefaults` does not carry them to the next graphic.
  */
 export function doctrinalControlMeasureParams(
   kind: ControlMeasureKind | undefined,
   options: TacticalGraphicOptions | undefined,
-  { includeText = false }: { includeText?: boolean } = {},
+  {
+    includeText = false,
+    includeContent = false,
+  }: { includeText?: boolean; includeContent?: boolean } = {},
 ): readonly ParamDescriptor[] {
   const effective = effectiveControlMeasureOptions(kind, options);
-  return (metadataFor(kind)?.params ?? []).filter(
-    (parameter) =>
-      (includeText || parameter.type !== "text") &&
-      resolveParameterSemanticRole(parameter) === "doctrinal" &&
-      (parameter.visibleWhen?.(effective) ?? true),
-  );
+  const shown = (metadataFor(kind)?.params ?? []).filter((parameter) => {
+    const role = resolveParameterSemanticRole(parameter);
+    const offered =
+      role === "doctrinal"
+        ? includeText || parameter.type !== "text"
+        : includeContent && role === "content" && parameter.type !== "text";
+    return offered && (parameter.visibleWhen?.(effective) ?? true);
+  });
+  return [
+    ...shown.filter(({ key }) => SHOWN_FIRST.has(key)),
+    ...shown.filter(({ key }) => !SHOWN_FIRST.has(key)),
+  ];
+}
+
+/**
+ * Parameters listed before the kind's own order: switches that turn a whole part of
+ * the graphic on or off, such as an air corridor's information box. A stopgap until
+ * the library orders its parameters this way itself.
+ */
+const SHOWN_FIRST: ReadonlySet<string> = new Set(["showInfoBox"]);
+
+/**
+ * Lengths stored in meters but shown in the unit a sibling option picks: an air
+ * corridor's width (Field AM) and altitudes (Fields X, X1) are edited in the unit its
+ * information box uses.
+ */
+const LENGTH_UNIT_OPTION: Readonly<Record<string, string>> = {
+  width: "widthUnit",
+  minAltitude: "altitudeUnit",
+  maxAltitude: "altitudeUnit",
+};
+
+/** The unit a meter-valued number parameter is edited in, when an option picks one. */
+export function parameterLengthUnit(
+  parameter: ParamDescriptor,
+  effective: Record<string, unknown>,
+): "ft" | "m" | undefined {
+  if (parameter.type !== "number" || parameter.unit !== "m") return undefined;
+  const unit = effective[LENGTH_UNIT_OPTION[parameter.key] ?? ""];
+  return unit === "ft" || unit === "m" ? unit : undefined;
 }
 
 /**
@@ -108,8 +150,7 @@ export const CONTROL_MEASURE_STYLE_OWNED_OPTION_KEYS: readonly string[] = [
   "smoothResolution",
   "smoothMode",
   "multilineLabel",
-  // The Filled switch beside the fill pattern. Every kind with a `filled` param is a
-  // `canAuthorFillPattern` kind, so the Style tab always shows it.
+  // The Filled switch: the Style tab shows it for every kind with a `filled` param.
   "filled",
 ];
 
@@ -131,9 +172,46 @@ export function canAuthorFillPattern(kind: ControlMeasureKind | undefined): bool
   return isStyleableControlMeasureKind(kind) && metadataFor(kind)?.paints.fill === "user";
 }
 
-/** Stroke width is meaningful for every kind whose registry output paints a stroke. */
-export function canAuthorStrokeWidth(kind: ControlMeasureKind | undefined): boolean {
-  return metadataFor(kind)?.paints.stroke === true;
+/**
+ * Whether the Filled switch is meaningful: the kind declares a `filled` boolean. Every
+ * `canAuthorFillPattern` kind does, and so does a kind like the Curly Bracket, whose
+ * `filled` picks a tapered shape over a single stroke while its fill stays fixed.
+ */
+export function canFillControlMeasureKind(kind: ControlMeasureKind | undefined): boolean {
+  return (
+    metadataFor(kind)?.params?.some(
+      (param) => param.key === "filled" && param.type === "boolean",
+    ) ?? false
+  );
+}
+
+/**
+ * Whether the fill a fill pattern paints is currently on. A kind with a Filled switch
+ * fills when it is on; Range Rings and Range Sector have no switch and fill their
+ * bands unless `bands` is `"none"`. Any other kind is taken to fill.
+ */
+export function isControlMeasureFillOn(
+  kind: ControlMeasureKind | undefined,
+  options: TacticalGraphicOptions | undefined,
+): boolean {
+  const effective = effectiveControlMeasureOptions(kind, options);
+  if (canFillControlMeasureKind(kind)) return effective.filled === true;
+  const declaresBands = metadataFor(kind)?.params?.some((param) => param.key === "bands");
+  return declaresBands ? effective.bands !== "none" : true;
+}
+
+/**
+ * Stroke width is meaningful wherever the output paints a stroke. Some kinds turn the
+ * stroke off through an option (a filled Curly Bracket), so the library answers with
+ * the effective options; without `options` it answers for a fresh graphic.
+ */
+export function canAuthorStrokeWidth(
+  kind: ControlMeasureKind | undefined,
+  options?: TacticalGraphicOptions,
+): boolean {
+  const metadata = metadataFor(kind);
+  if (!metadata) return false;
+  return paintsStroke(metadata, effectiveControlMeasureOptions(kind, options));
 }
 
 /**
@@ -381,7 +459,7 @@ export function newControlMeasureDefaults(
   if (options) {
     const authored = options as Record<string, unknown>;
     const narrowedOptions: Record<string, unknown> = {};
-    if (canAuthorFillPattern(graphicKind) && typeof authored.filled === "boolean") {
+    if (canFillControlMeasureKind(graphicKind) && typeof authored.filled === "boolean") {
       narrowedOptions.filled = authored.filled;
     }
     if (canSmoothControlMeasureKind(graphicKind)) {

@@ -1,4 +1,6 @@
 import { KVNamespace, R2Bucket, PagesFunction } from "@cloudflare/workers-types";
+import { nanoid } from "nanoid";
+import { isShareBlob } from "../src/utils/shareFormat";
 
 interface Env {
   ORBAT_SCENARIO_BUCKET: R2Bucket;
@@ -84,6 +86,17 @@ export const onRequest: PagesFunction<Env> = async (context) => {
       });
     }
 
+    // Only browser-encrypted blobs are accepted (see src/utils/shareFormat.ts).
+    const rejectUnencrypted = () =>
+      new Response("Only encrypted scenarios can be shared.", {
+        status: 415,
+        headers: corsHeaders,
+      });
+    const contentType = request.headers.get("content-type") || "";
+    if (!contentType.startsWith("application/octet-stream")) {
+      return rejectUnencrypted();
+    }
+
     try {
       // Size Validation: Check header first, then actual body
       const contentLength = parseInt(request.headers.get("content-length") || "0");
@@ -99,18 +112,33 @@ export const onRequest: PagesFunction<Env> = async (context) => {
         return new Response("Payload too large", { status: 413 });
       }
 
-      // Convert back to string for storage (assuming JSON)
-      const bodyString = new TextDecoder().decode(bodyBuffer);
-      const uniqueId = crypto.randomUUID();
+      if (!isShareBlob(new Uint8Array(bodyBuffer))) {
+        return rejectUnencrypted();
+      }
 
-      // Store in R2
-      await env.ORBAT_SCENARIO_BUCKET.put(uniqueId, bodyString, {
-        httpMetadata: { contentType: "application/json" },
-      });
+      // Count the upload before storing it, so an upload the limiter
+      // cannot record (e.g. KV write quota exhausted) is never stored.
+      try {
+        await env.LIMITER_KV.put(ratelimitKey, (usage + 1).toString(), {
+          expirationTtl: 3600,
+        });
+      } catch {
+        return new Response(
+          JSON.stringify({
+            error: "Sharing is temporarily unavailable. Try again later.",
+          }),
+          {
+            status: 503,
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          },
+        );
+      }
 
-      // Update Rate Limiter (Expiring in 1 hour)
-      await env.LIMITER_KV.put(ratelimitKey, (usage + 1).toString(), {
-        expirationTtl: 3600,
+      const uniqueId = nanoid();
+
+      // Store the ciphertext in R2 as-is
+      await env.ORBAT_SCENARIO_BUCKET.put(uniqueId, bodyBuffer, {
+        httpMetadata: { contentType: "application/octet-stream" },
       });
 
       return new Response(JSON.stringify({ id: uniqueId }), {

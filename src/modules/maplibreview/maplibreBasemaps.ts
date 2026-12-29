@@ -3,7 +3,11 @@ import { layers as protomapsLayers, namedFlavor } from "@protomaps/basemaps";
 import { DEFAULT_MAPLIBRE_BASEMAP_ID } from "@/config/constants";
 import {
   DEFAULT_BASEMAP_FLAVOR,
+  PHOSPHOR_FLAVOR_PALETTES,
+  rasterBasemapLayerId,
   type BasemapFlavor,
+  PROTOMAPS_FLAVORS,
+  type ProtomapsFlavor,
   type MlAtlasLayerConfig,
   type MlLayerConfig,
   type MlPmtilesLayerConfig,
@@ -11,6 +15,7 @@ import {
   type MlStyleLayerConfig,
 } from "@/geo/maplibreLayerConfigTypes";
 import { createAtlasStyle } from "@/geo/atlasStyle";
+import { phosphorBasemap, type PhosphorPaletteName } from "@/geo/phosphorBasemap";
 import { registerBasemapProtocols } from "@/geo/basemapArchive";
 import { archiveTileUrl } from "@/geo/pmtilesProtocol";
 import { protomapsSpriteUrl } from "@/geo/protomapsSprite";
@@ -59,7 +64,7 @@ function createRasterStyle(layer: MlRasterLayerConfig): StyleSpecification {
     },
     layers: [
       {
-        id: `${layer.name}-raster`,
+        id: rasterBasemapLayerId(layer.name),
         type: "raster",
         source: layer.name,
         paint: {
@@ -117,7 +122,7 @@ function createPmtilesRasterStyle(layer: MlPmtilesLayerConfig): StyleSpecificati
     },
     layers: [
       {
-        id: `${layer.name}-raster`,
+        id: rasterBasemapLayerId(layer.name),
         type: "raster",
         source: layer.name,
         paint: { "raster-opacity": layer.opacity ?? 1 },
@@ -126,9 +131,38 @@ function createPmtilesRasterStyle(layer: MlPmtilesLayerConfig): StyleSpecificati
   };
 }
 
+/** The sprite and layers of one flavour, reading every feature from `source`. */
+type FlavorStyle = (
+  source: string,
+  lang: string,
+) => Pick<StyleSpecification, "sprite" | "layers">;
+
+const protomapsStyle =
+  (flavor: ProtomapsFlavor): FlavorStyle =>
+  (source, lang) => ({
+    sprite: protomapsSpriteUrl(flavor),
+    layers: protomapsLayers(source, namedFlavor(flavor), { lang }),
+  });
+
+const phosphorStyle =
+  (palette: PhosphorPaletteName): FlavorStyle =>
+  (source, lang) =>
+    phosphorBasemap(source, { palette, lang });
+
+/** How each flavour is drawn. */
+const FLAVOR_STYLES: Record<BasemapFlavor, FlavorStyle> = {
+  ...(Object.fromEntries(PROTOMAPS_FLAVORS.map((f) => [f, protomapsStyle(f)])) as Record<
+    ProtomapsFlavor,
+    FlavorStyle
+  >),
+  phosphor: phosphorStyle(PHOSPHOR_FLAVOR_PALETTES.phosphor),
+  "phosphor-amber": phosphorStyle(PHOSPHOR_FLAVOR_PALETTES["phosphor-amber"]),
+};
+
 /**
- * Style for a vector PMTiles archive. The archive holds tiles only, so the layers come from
- * `@protomaps/basemaps` (which assumes the Protomaps schema) and the sprite is the committed one.
+ * Style for a vector PMTiles archive. The archive holds tiles only, so the sprite and layers come
+ * from the flavour: a `@protomaps/basemaps` preset or a Phosphor look. Both assume the Protomaps
+ * schema.
  *
  * `glyphs` is deliberately left unset unless the config opts in, which makes MapLibre rasterise
  * labels locally with TinySDF. See docs/adr/0003-vector-pmtiles-styling.md.
@@ -136,9 +170,10 @@ function createPmtilesRasterStyle(layer: MlPmtilesLayerConfig): StyleSpecificati
 function createPmtilesVectorStyle(layer: MlPmtilesLayerConfig): StyleSpecification {
   const archive = layer.archive!;
   const flavor = layer.flavor ?? DEFAULT_BASEMAP_FLAVOR;
+  const look = FLAVOR_STYLES[flavor](layer.name, layer.lang ?? "en");
   const style: StyleSpecification = {
     version: 8,
-    sprite: protomapsSpriteUrl(flavor),
+    sprite: look.sprite,
     sources: {
       [layer.name]: {
         type: "vector",
@@ -149,9 +184,7 @@ function createPmtilesVectorStyle(layer: MlPmtilesLayerConfig): StyleSpecificati
         attribution: archive.attribution,
       },
     },
-    layers: protomapsLayers(layer.name, namedFlavor(flavor), {
-      lang: layer.lang ?? "en",
-    }),
+    layers: look.layers,
   };
   if (layer.glyphs) style.glyphs = layer.glyphs;
   return style;
@@ -268,10 +301,24 @@ export function getSupportedMaplibreBasemaps(
   return options;
 }
 
+/**
+ * Basemap ids that were renamed, mapped to their new id. Scenarios and device settings saved
+ * before a rename still carry the old id, and would otherwise fall back to the first basemap.
+ */
+const RENAMED_BASEMAP_IDS: Readonly<Record<string, string>> = {
+  naval: "phosphor",
+};
+
 export function resolveMaplibreBasemap(
   basemapId: string | undefined,
   layers: MlLayerConfig[],
 ): MaplibreBasemapOption {
   const options = getSupportedMaplibreBasemaps(layers);
-  return options.find((option) => option.id === basemapId) ?? options[0];
+  const find = (id: string | undefined) => options.find((option) => option.id === id);
+  // The exact id first: a config may still declare a basemap under its old id.
+  return (
+    find(basemapId) ??
+    (basemapId ? find(RENAMED_BASEMAP_IDS[basemapId]) : undefined) ??
+    options[0]
+  );
 }

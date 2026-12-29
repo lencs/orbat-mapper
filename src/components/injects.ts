@@ -1,13 +1,18 @@
 import type { ComputedRef, InjectionKey, MaybeRef, Ref, ShallowRef } from "vue";
 import type { EntityId } from "@/types/base";
 import type { TScenario } from "@/scenariostore";
-import type { SidcModalPromise, TimeModalPromise } from "@/composables/modals";
+import type {
+  BranchCutoffModalPromise,
+  SidcModalPromise,
+  TimeModalPromise,
+} from "@/composables/modals";
 import type { EventHook } from "@vueuse/core";
 import type { FeatureId } from "@/types/scenarioGeoModels";
 import type { ScenarioMapEngine } from "@/geo/contracts/scenarioMapEngine";
 import type { EventSearchResult } from "@/components/types";
 import type { PhotonSearchResult } from "@/composables/geosearching";
 import type { ScenarioActions } from "@/types/constants";
+import type { ControlMeasureId } from "@orbat-mapper/control-measures";
 import type {
   MeasurementInteractionOptions,
   MeasurementTypes,
@@ -41,6 +46,10 @@ export const sidcModalKey = Symbol("SIDC modal") as InjectionKey<{
   getModalSidc: SidcModalPromise;
 }>;
 
+export const branchCutoffModalKey = Symbol("Branch cutoff modal") as InjectionKey<{
+  getBranchCutoff: BranchCutoffModalPromise;
+}>;
+
 export const searchActionsKey = Symbol("Search actions") as InjectionKey<{
   onUnitSelectHook: EventHook<{
     unitId: EntityId;
@@ -60,6 +69,11 @@ export const searchActionsKey = Symbol("Search actions") as InjectionKey<{
   onEventSelectHook: EventHook<EventSearchResult>;
   onPlaceSelectHook: EventHook<PhotonSearchResult>;
   onScenarioActionHook: EventHook<{ action: ScenarioActions }>;
+  // A control-measure kind picked in the command palette, to arm for drawing.
+  onControlMeasureSelectHook: EventHook<{ kind: ControlMeasureId }>;
+  // Set by the view that can arm a picked kind (the map view, while its engine can
+  // draw), so the palette only offers control measures where picking one does something.
+  controlMeasureSearchEnabled: Ref<boolean>;
 }>;
 
 export const activeScenarioMapEngineKey = Symbol(

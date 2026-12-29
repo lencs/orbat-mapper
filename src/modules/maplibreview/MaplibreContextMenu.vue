@@ -49,12 +49,13 @@ import {
   ATLAS_LABEL_CATEGORIES,
   ATLAS_LAYER_GROUPS,
   ELEVATION_BAND_PRESETS,
+  SMALLEST_PLACES,
   canDrawLabelCategory,
 } from "@/geo/atlasStyle";
 import {
   BASEMAP_FLAVORS,
+  BASEMAP_FLAVOR_LABELS,
   isBasemapFlavor,
-  type BasemapFlavor,
 } from "@/geo/maplibreLayerConfigTypes";
 import {
   getFeatureIdFromRenderedFeature,
@@ -94,6 +95,7 @@ import { HELLFIRE_IMPACT_ACTIONS } from "@/modules/maplibreview/useHellfire";
 import AddMapServerDialog from "@/components/AddMapServerDialog.vue";
 import { queryTrackPointAt, type TrackPointHit } from "@/composables/maplibreUnitHistory";
 import TerrainMenu from "@/modules/maplibreview/TerrainMenu.vue";
+import UnitHaloMenu from "@/modules/maplibreview/UnitHaloMenu.vue";
 
 const maplibreLayersStore = useMaplibreLayersStore();
 const {
@@ -168,10 +170,6 @@ const removableActiveBasemap = computed(() =>
 const activeFlavor = computed(() => basemapFlavor(activeBasemap.value));
 
 const showAtlasOptions = computed(() => basemapSupportsAtlasOptions(activeBasemap.value));
-
-function flavorLabel(flavor: BasemapFlavor) {
-  return flavor.charAt(0).toUpperCase() + flavor.slice(1);
-}
 
 function onSelectFlavor(value: unknown) {
   const id = activeBasemapId.value;
@@ -724,7 +722,7 @@ function onContextMenu(event: MouseEvent) {
               :value="flavor"
               @select.prevent
             >
-              {{ flavorLabel(flavor) }}
+              {{ BASEMAP_FLAVOR_LABELS[flavor] }}
             </ContextMenuRadioItem>
           </ContextMenuRadioGroup>
         </ContextMenuSubContent>
@@ -742,6 +740,18 @@ function onContextMenu(event: MouseEvent) {
               @select.prevent
             >
               {{ preset.label }}
+            </ContextMenuRadioItem>
+          </ContextMenuRadioGroup>
+          <ContextMenuSeparator />
+          <ContextMenuLabel inset>Smallest place</ContextMenuLabel>
+          <ContextMenuRadioGroup v-model="mapSettings.atlasSmallestPlace">
+            <ContextMenuRadioItem
+              v-for="choice in SMALLEST_PLACES"
+              :key="choice.value"
+              :value="choice.value"
+              @select.prevent
+            >
+              {{ choice.label }}
             </ContextMenuRadioItem>
           </ContextMenuRadioGroup>
           <ContextMenuSeparator />
@@ -776,6 +786,7 @@ function onContextMenu(event: MouseEvent) {
         </ContextMenuSubContent>
       </ContextMenuSub>
       <TerrainMenu kind="context" />
+      <UnitHaloMenu kind="context" />
       <ContextMenuSub>
         <ContextMenuSubTrigger inset><span>Map settings</span></ContextMenuSubTrigger>
         <ContextMenuSubContent>

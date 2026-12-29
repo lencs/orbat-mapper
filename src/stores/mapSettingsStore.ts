@@ -3,7 +3,7 @@ import { type CoordinateFormatType } from "@/geo/coordinateFormat";
 import { StorageSerializers, useLocalStorage } from "@vueuse/core";
 import type { BasemapArchiveKind } from "@/geo/basemapArchive";
 import type { CustomBasemap } from "@/geo/customBasemap";
-// The two settings modules directly: the barrel would pull the whole Atlas style into the initial
+// The settings modules directly: the barrel would pull the whole Atlas style into the initial
 // chunk, which every visitor loads whether or not they use the map.
 import {
   DEFAULT_ELEVATION_BAND_PRESET,
@@ -14,6 +14,22 @@ import {
   ALL_ATLAS_LAYER_GROUPS,
   type AtlasLayerGroup,
 } from "@/geo/atlasStyle/layerGroups";
+import {
+  isUnitHaloStyle,
+  normalizeHardHaloSettings,
+  normalizeSoftHaloSettings,
+  HARD_HALO_DEFAULTS,
+  SOFT_HALO_DEFAULTS,
+  type HardHaloSettings,
+  type SoftHaloSettings,
+  type UnitHaloStyle,
+} from "@/symbology/unitHalo";
+import {
+  DEFAULT_SMALLEST_PLACE,
+  isSmallestPlace,
+  type SmallestPlace,
+} from "@/geo/atlasStyle/places";
+import { DEFAULT_CUSTOM_ICON_SCALE } from "@/config/constants";
 
 export type MapProjection = "globe" | "mercator";
 
@@ -54,6 +70,21 @@ function migrateLegacyRememberedArchive(): RememberedBasemapArchive[] {
   }
 }
 
+/** Stored JSON settings read through `normalize`, which makes a missing or bad
+ *  value its default. */
+function normalizedJsonSerializer<T>(normalize: (value: unknown) => T) {
+  return {
+    read: (value: string): T => {
+      try {
+        return normalize(JSON.parse(value));
+      } catch {
+        return normalize(undefined);
+      }
+    },
+    write: (value: T) => JSON.stringify(value),
+  };
+}
+
 export const useMapSettingsStore = defineStore("mapSettings", {
   state: () => ({
     showLocation: useLocalStorage("showLocation", true),
@@ -64,7 +95,7 @@ export const useMapSettingsStore = defineStore("mapSettings", {
     showScaleLine: useLocalStorage("showScaleLine", true),
     showFeatureTooltip: useLocalStorage("showFeatureTooltip", true),
     // Empty uses the feature name. "en" prefers a name:en tag, then the feature name.
-    featureTooltipLanguage: useLocalStorage("featureTooltipLanguage", "en"),
+    featureTooltipLanguage: useLocalStorage("featureTooltipLanguage", ""),
     maplibreBaseLayerName: useLocalStorage("maplibreBaseLayerName", ""),
     // Only each archive's name, kind and key — never the bytes. On Chromium a file handle for the
     // same key may also be stored in IndexedDB, which lets the archive be opened again; elsewhere
@@ -97,6 +128,16 @@ export const useMapSettingsStore = defineStore("mapSettings", {
         },
       },
     ),
+    atlasSmallestPlace: useLocalStorage<SmallestPlace>(
+      "atlasSmallestPlace",
+      DEFAULT_SMALLEST_PLACE,
+      {
+        serializer: {
+          read: (value) => (isSmallestPlace(value) ? value : DEFAULT_SMALLEST_PLACE),
+          write: (value) => value,
+        },
+      },
+    ),
     // Stores the hidden groups, so a group added later starts out shown.
     atlasHiddenLayerGroups: useLocalStorage<string[]>("atlasHiddenLayerGroups", [], {
       serializer: StorageSerializers.object,
@@ -111,12 +152,30 @@ export const useMapSettingsStore = defineStore("mapSettings", {
       {},
       { serializer: StorageSerializers.object },
     ),
-    mapCustomIconScale: useLocalStorage("mapCustomIconScale", 1.7),
+    mapCustomIconScale: useLocalStorage("mapCustomIconScale", DEFAULT_CUSTOM_ICON_SCALE),
     mapUnitLabelBelow: useLocalStorage("mapUnitLabelBelow", false),
     // Renamed key, so users who never saw wrapping on the map start with it on.
     mapWrapUnitLabels: useLocalStorage("mapUnitLabelWrap", true),
     mapWrapLabelWidth: useLocalStorage("mapWrapLabelWidth", 15),
     mapLabelSize: useLocalStorage("mapLabelSize", 12),
+    // How unit symbols on the map are set off from the basemap: not at all,
+    // milsymbol's crisp white outline, or a blurred glow behind the frame and icon.
+    mapUnitHaloStyle: useLocalStorage<UnitHaloStyle>("mapUnitHaloStyle", "hard", {
+      serializer: {
+        read: (value) => (isUnitHaloStyle(value) ? value : "hard"),
+        write: (value) => value,
+      },
+    }),
+    mapHardHalo: useLocalStorage<HardHaloSettings>(
+      "mapHardHalo",
+      { ...HARD_HALO_DEFAULTS },
+      { serializer: normalizedJsonSerializer(normalizeHardHaloSettings) },
+    ),
+    mapSoftHalo: useLocalStorage<SoftHaloSettings>(
+      "mapSoftHalo",
+      { ...SOFT_HALO_DEFAULTS },
+      { serializer: normalizedJsonSerializer(normalizeSoftHaloSettings) },
+    ),
     mapProjection: useLocalStorage<MapProjection>("mapProjection", "globe"),
     mapLibreUnitRotationMode: useLocalStorage<MapLibreUnitRotationMode>(
       "mapLibreUnitRotationMode",

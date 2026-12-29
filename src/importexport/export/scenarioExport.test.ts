@@ -10,15 +10,10 @@ import {
 import type { TScenario } from "@/scenariostore";
 import "@/dayjs";
 
-vi.mock("@/stores/settingsStore", () => ({
-  useSymbolSettingsStore: () => ({ symbologyStandard: "2525d" }),
-}));
-
 vi.mock("@/importexport/export/kmlExport", () => ({
   useKmlExport: () => ({
     generateKml: vi.fn(),
-    downloadAsKML: vi.fn(),
-    downloadAsKMZ: vi.fn(),
+    generateKmz: vi.fn(),
   }),
 }));
 
@@ -125,7 +120,6 @@ describe("toCsv", () => {
 describe("ORBAT Mapper export file format", () => {
   const settings = {
     sideGroups: ["blue-group"],
-    customColors: true,
     fileName: "blue.json",
   };
 

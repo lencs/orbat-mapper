@@ -4,6 +4,7 @@ import type { ScenarioActions, SideAction, UnitAction } from "@/types/constants"
 import type { InjectionKey } from "vue";
 import type { CurrentState, UnitSymbolOptions } from "@/types/scenarioModels";
 import type { DropTarget, EntityId } from "@/types/base";
+import type { ControlMeasureId } from "@orbat-mapper/control-measures";
 
 export interface ButtonGroupItem {
   label: string;
@@ -30,7 +31,14 @@ export interface NewSelectItem<T = string | number> {
 }
 
 export interface SearchResult {
-  category: "Units" | "Features" | "Events" | "Places" | "Actions" | "Map layers";
+  category:
+    | "Units"
+    | "Features"
+    | "Events"
+    | "Places"
+    | "Actions"
+    | "Map layers"
+    | "Control measures";
   index: number;
   id: string | number;
   score: number;
@@ -72,6 +80,13 @@ export interface ActionSearchResult extends SearchResult {
   icon?: string;
 }
 
+export interface ControlMeasureSearchResult extends SearchResult {
+  category: "Control measures";
+  id: ControlMeasureId;
+  entity: string;
+  qualifier: string;
+}
+
 export type CloneTarget = "end" | "above" | "below";
 export type { DropTarget } from "@/types/base";
 
@@ -86,13 +101,27 @@ export interface MenuItemData<T = string | Function> {
   action: T;
   disabled?: boolean;
   active?: boolean;
+  variant?: "default" | "destructive";
 }
 
 export interface MenuItemSeparator {
   separator: true;
 }
 
-export type DropdownMenuItemType = MenuItemData<SideAction> | MenuItemSeparator;
+interface MenuSubmenuData<T = string | Function> {
+  label: string;
+  children: (MenuItemData<T> | MenuItemSeparator)[];
+  disabled?: boolean;
+}
+
+/** An entry in a DotsMenu: an item, a separator, or a one-level submenu. */
+export type MenuEntry<T = string | Function> =
+  MenuItemData<T> | MenuItemSeparator | MenuSubmenuData<T>;
+
+export type DropdownMenuItemType = Exclude<
+  MenuEntry<SideAction>,
+  MenuSubmenuData<SideAction>
+>;
 
 export interface BreadcrumbItem {
   name: string;

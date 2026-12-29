@@ -39,7 +39,7 @@ import type {
   TacticalGraphicStatus,
 } from "@/types/scenarioLayerItems";
 import { resolveControlMeasureColorFrom } from "@/geo/controlMeasures";
-import ControlMeasureColorPicker from "@/modules/scenarioeditor/ControlMeasureColorPicker.vue";
+import BufferedColorPicker from "@/components/BufferedColorPicker.vue";
 import ControlMeasureStrokeWidthChoices from "@/modules/scenarioeditor/ControlMeasureStrokeWidthChoices.vue";
 import {
   CONTROL_MEASURE_FILL_PATTERNS,
@@ -48,6 +48,8 @@ import {
   type ControlMeasureStyleUpdate,
   canAuthorFillPattern,
   canAuthorStrokeWidth,
+  canFillControlMeasureKind,
+  isControlMeasureFillOn,
   canSmoothControlMeasureKind,
   canUseMultilineControlMeasureLabel,
   effectiveControlMeasureOptions,
@@ -100,8 +102,16 @@ function gatedOnEveryKind(canAuthor: (kind: ControlMeasureKind) => boolean) {
 }
 
 const showColor = gatedOnEveryKind(isStyleableControlMeasureKind);
+const showFilled = gatedOnEveryKind(canFillControlMeasureKind);
 const showFillPattern = gatedOnEveryKind(canAuthorFillPattern);
-const showStrokeWidth = gatedOnEveryKind(canAuthorStrokeWidth);
+// `options` belongs to the edited item, so it can only refine a single-kind answer:
+// a filled Curly Bracket paints no stroke.
+const showStrokeWidth = computed(() =>
+  editedKinds.value.length === 1
+    ? canAuthorStrokeWidth(editedKinds.value[0], props.options)
+    : editedKinds.value.length > 0 &&
+      editedKinds.value.every((kind) => canAuthorStrokeWidth(kind)),
+);
 
 /** What the graphic actually draws as, authored colour or identity projection. */
 const resolvedColor = computed(() =>
@@ -245,8 +255,15 @@ const fillPatternModel = computed({
 });
 
 /** Filledness is a generator option; a pattern alone cannot make an outline fill. */
+/** The Fill pattern select is live only while the kind actually paints a fill. */
+const fillOn = computed(() =>
+  editedKinds.value.every((kind) => isControlMeasureFillOn(kind, props.options)),
+);
+
 const filledModel = computed({
-  get: () => props.options?.filled === true,
+  // The effective value: a Curly Bracket is filled by default.
+  get: () =>
+    effectiveControlMeasureOptions(props.graphicKind, props.options).filled === true,
   set: (value: boolean) =>
     emit("update", {
       options: { ...toRaw(props.options), filled: value } as TacticalGraphicOptions,
@@ -304,7 +321,7 @@ const filledModel = computed({
   <template v-if="showColor">
     <div class="self-center">Color</div>
     <div class="flex items-center gap-1">
-      <ControlMeasureColorPicker
+      <BufferedColorPicker
         :model-value="resolvedColor"
         @update:model-value="updateStyle({ color: $event })"
       />
@@ -321,20 +338,22 @@ const filledModel = computed({
     </div>
   </template>
 
-  <template v-if="showFillPattern">
+  <template v-if="showFilled">
     <div></div>
     <label for="cm-filled" class="flex items-center gap-2">
       <Switch id="cm-filled" v-model="filledModel" />
       <span>Filled</span>
     </label>
+  </template>
 
+  <template v-if="showFillPattern">
     <label for="cm-fill-pattern" class="self-center">Fill pattern</label>
     <NativeSelect
       id="cm-fill-pattern"
       class="w-full"
       wrapper-class="w-full"
       v-model="fillPatternModel"
-      :disabled="!filledModel"
+      :disabled="!fillOn"
     >
       <NativeSelectOption value="">Default</NativeSelectOption>
       <NativeSelectOption

@@ -7,7 +7,7 @@
  * "closed on its own" paths are exercised. Nothing here simulates gestures — the
  * session is driven through the same handles a pointer would drive.
  */
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { effectScope, nextTick } from "vue";
 import { useNewScenarioStore } from "@/scenariostore/newScenarioStore";
 import { useGeo } from "@/scenariostore/geo";
@@ -18,10 +18,6 @@ import { createTacticalGraphicRenderFeedFake } from "@/modules/maplibreview/tact
 import { useControlMeasureEditSession } from "@/modules/scenarioeditor/useControlMeasureEditSession";
 import type { SettleReason } from "@/modules/maplibreview/useTacticalGraphicRenderFeed";
 import "@/dayjs";
-
-vi.mock("@/stores/settingsStore", () => ({
-  useSymbolSettingsStore: () => ({ symbologyStandard: "2525d" }),
-}));
 
 /** The working geometry every session in here is moved to. */
 const EDITED_POINTS = [
@@ -195,6 +191,18 @@ describe("useControlMeasureEditSession", () => {
     ]);
   });
 
+  it("mirrors the working points and options while a session is open", () => {
+    const { edit } = setup();
+    expect(edit.liveShape.value).toBeNull();
+    edit.start("cm-screen");
+    expect(edit.liveShape.value).toMatchObject({
+      controlPoints: EDITED_POINTS,
+      options: { echelon: "battalion" },
+    });
+    edit.stop();
+    expect(edit.liveShape.value).toBeNull();
+  });
+
   it("closes and keeps its work when the feed settles, before the feed re-renders", async () => {
     const { edit, scenario, feed, renders, settled } = setup();
     edit.start("cm-1");
@@ -335,6 +343,69 @@ describe("width grips", () => {
       smooth: true,
     });
     expect(edit.supportsWidthGrips.value).toBe(false);
+    scope.stop();
+  });
+  it("leaves a corridor's anchor points alone: they are not widths", () => {
+    const { edit, fake, scope } = setup({ graphicKind: "air-corridor" });
+    edit.start("cm-1");
+    expect(edit.supportsWidthGrips.value).toBe(false);
+    const session = fake.editSession!.session;
+    session.setOptions({ anchorPoints: [null, { kind: "ccp" }] });
+    expect(edit.canResetVertexWidths.value).toBe(false);
+    edit.resetVertexWidths();
+    expect(session.workingGraphic.options).toMatchObject({
+      anchorPoints: [null, { kind: "ccp" }],
+    });
+    scope.stop();
+  });
+});
+
+describe("reverse direction", () => {
+  it("runs a directed graphic the other way as one change, kept on settle", () => {
+    const { edit, fake, scenario, scope } = setup({ graphicKind: "phase-line" });
+    edit.start("cm-1");
+    expect(edit.canReverse.value).toBe(true);
+    const session = fake.editSession!.session;
+    const before = [...session.controlPoints];
+    let changes = 0;
+    session.onChange(() => (changes += 1));
+    edit.reverse();
+    expect(changes).toBe(1);
+    expect(session.controlPoints).toEqual([...before].reverse());
+    edit.stop();
+    expect(storedControlPoints(scenario)).toEqual(session.workingGraphic.controlPoints);
+    expect(edit.canReverse.value).toBe(false);
+    scope.stop();
+  });
+
+  it("keeps a corridor's moved segment labels on their segments", () => {
+    const { edit, fake, scenario, scope } = setup({ graphicKind: "air-corridor" });
+    edit.start("cm-1");
+    const session = fake.editSession!.session;
+    session.updateGraphic((graphic) => ({
+      ...graphic,
+      controlPoints: [
+        [10, 60],
+        [11, 60],
+        [12, 60],
+      ],
+      amplifierPlacements: { "segment:0": [10.5, 60.1], T: [10, 61] },
+    }));
+    edit.reverse();
+    const moved = { "segment:1": [10.5, 60.1], T: [10, 61] };
+    expect(session.workingGraphic.amplifierPlacements).toEqual(moved);
+    edit.stop();
+    expect(
+      (scenario.store.state.layerItemMap["cm-1"] as NTacticalGraphicLayerItem)
+        .amplifierPlacements,
+    ).toEqual(moved);
+    scope.stop();
+  });
+
+  it("is not offered for a kind without a direction", () => {
+    const { edit, scope } = setup({ graphicKind: "battle-position" });
+    edit.start("cm-1");
+    expect(edit.canReverse.value).toBe(false);
     scope.stop();
   });
 });

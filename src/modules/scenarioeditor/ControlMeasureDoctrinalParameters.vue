@@ -1,20 +1,23 @@
 <script setup lang="ts">
 import { computed, toRaw } from "vue";
-import {
-  doctrinalControlMeasureParams,
-  effectiveControlMeasureOptions,
-} from "@/modules/scenarioeditor/controlMeasureStyleOptions";
+import { getDefaultOptions, roundToFixed } from "@orbat-mapper/control-measures";
 import type {
   ControlMeasureId,
   ControlMeasureKind,
   ParamDescriptor,
 } from "@orbat-mapper/control-measures";
+import {
+  doctrinalControlMeasureParams,
+  effectiveControlMeasureOptions,
+  parameterLengthUnit,
+} from "@/modules/scenarioeditor/controlMeasureStyleOptions";
+import { convertToMetric } from "@/utils/convert";
 import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/field";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import ControlMeasureColorPicker from "@/modules/scenarioeditor/ControlMeasureColorPicker.vue";
+import BufferedColorPicker from "@/components/BufferedColorPicker.vue";
 import ControlMeasureFieldLabel from "@/modules/scenarioeditor/ControlMeasureFieldLabel.vue";
 import ControlMeasureEchelonSelect from "@/modules/scenarioeditor/ControlMeasureEchelonSelect.vue";
 import type { TacticalGraphicOptions } from "@/types/scenarioLayerItems";
@@ -23,6 +26,7 @@ const props = defineProps<{
   graphicKind?: ControlMeasureKind;
   options?: TacticalGraphicOptions;
   includeText?: boolean;
+  includeContent?: boolean;
   fieldLayout?: boolean;
 }>();
 
@@ -42,11 +46,24 @@ const effectiveOptions = computed(() =>
 const parameters = computed(() =>
   doctrinalControlMeasureParams(props.graphicKind, props.options, {
     includeText: props.includeText,
+    includeContent: props.includeContent,
   }),
 );
 
 function valueFor(parameter: ParamDescriptor): string | number | boolean | undefined {
   return effectiveOptions.value[parameter.key] as string | number | boolean | undefined;
+}
+
+function lengthUnit(parameter: ParamDescriptor) {
+  return parameterLengthUnit(parameter, effectiveOptions.value);
+}
+
+/** A number as typed and shown: a stored length in its chosen unit. */
+function displayNumber(parameter: ParamDescriptor): number | undefined {
+  const value = valueFor(parameter);
+  const unit = lengthUnit(parameter);
+  if (typeof value !== "number" || !unit) return value as number | undefined;
+  return roundToFixed(value / convertToMetric(1, unit), 2);
 }
 
 function updateOption(key: string, value: unknown) {
@@ -61,7 +78,18 @@ function updateNumber(
   event: Event,
 ) {
   const value = (event.target as HTMLInputElement).valueAsNumber;
-  if (Number.isFinite(value)) updateOption(parameter.key, value);
+  const unit = lengthUnit(parameter);
+  if (Number.isFinite(value)) {
+    updateOption(parameter.key, unit ? convertToMetric(value, unit) : value);
+  } else if (
+    // Emptied: an optional number (no default, such as a corridor altitude) is unset;
+    // one with a default keeps its value.
+    (getDefaultOptions(props.graphicKind as ControlMeasureId) as Record<string, unknown>)[
+      parameter.key
+    ] === undefined
+  ) {
+    updateOption(parameter.key, undefined);
+  }
 }
 
 function updateText(parameter: Extract<ParamDescriptor, { type: "text" }>, event: Event) {
@@ -79,15 +107,19 @@ function updateText(parameter: Extract<ParamDescriptor, { type: "text" }>, event
       @update="$emit('update', $event)"
     />
 
-    <Field v-else :class="fieldLayout ? undefined : 'contents'">
+    <Field
+      v-else
+      :orientation="parameter.type === 'boolean' ? 'horizontal' : undefined"
+      :class="fieldLayout ? undefined : 'contents'"
+    >
       <ControlMeasureFieldLabel
         :for="`cm-doctrinal-${parameter.key}`"
         :label="parameter.label"
         :description="fieldLayout ? parameter.description : undefined"
-        :class="fieldLayout ? undefined : 'self-center'"
+        :class="fieldLayout ? 'flex-1' : 'self-center'"
       >
         <template v-if="parameter.type === 'number' && parameter.unit">
-          ({{ parameter.unit }})
+          ({{ lengthUnit(parameter) ?? parameter.unit }})
         </template>
       </ControlMeasureFieldLabel>
 
@@ -122,14 +154,14 @@ function updateText(parameter: Extract<ParamDescriptor, { type: "text" }>, event
         :id="`cm-doctrinal-${parameter.key}`"
         type="number"
         :title="parameter.description"
-        :model-value="valueFor(parameter) as number"
-        :min="parameter.min"
-        :max="parameter.max"
-        :step="parameter.step"
+        :model-value="displayNumber(parameter)"
+        :min="lengthUnit(parameter) ? 0 : parameter.min"
+        :max="lengthUnit(parameter) ? undefined : parameter.max"
+        :step="lengthUnit(parameter) ? 'any' : parameter.step"
         @change="updateNumber(parameter, $event)"
       />
 
-      <ControlMeasureColorPicker
+      <BufferedColorPicker
         v-else-if="parameter.type === 'color'"
         :model-value="String(valueFor(parameter) ?? '')"
         @update:model-value="updateOption(parameter.key, $event)"

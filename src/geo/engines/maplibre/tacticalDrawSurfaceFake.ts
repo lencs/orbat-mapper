@@ -332,6 +332,14 @@ export function createTacticalDrawSurfaceFake(
         working = { ...working, options: next } as ControlMeasure;
         notifyChange();
       },
+      updateGraphic(updater: (graphic: ControlMeasure) => ControlMeasure) {
+        working = {
+          ...updater(working),
+          id: working.id,
+          kind: working.kind,
+        } as ControlMeasure;
+        notifyChange();
+      },
       graphic: measure,
       get workingGraphic() {
         return working;
@@ -403,7 +411,7 @@ export function createTacticalDrawSurfaceFake(
   // Built untyped and cast once: `draw()` is generic over the measure kind, and
   // satisfying that generic here would buy nothing — the fake never renders.
   const surface = {
-    adapter: {},
+    adapter: { getResolution: () => 10 },
     tacticalDraw: null,
     render(graphics: readonly Graphic[]) {
       calls.render.push(graphics);

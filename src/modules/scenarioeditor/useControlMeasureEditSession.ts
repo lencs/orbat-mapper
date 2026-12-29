@@ -23,19 +23,23 @@ import { onScopeDispose, ref, shallowRef } from "vue";
 import type { Ref, ShallowRef } from "vue";
 import type { Position } from "geojson";
 import {
+  canReverseControlMeasure,
   getControlMeasureModifierDrag,
-  getControlMeasureVertexAlignedOptions,
+  getControlMeasureVertexWidthOptions,
   hasControlMeasureDetailHandles,
+  reverseControlMeasure,
 } from "@orbat-mapper/control-measures";
 import type { FlowArrowOptions } from "@orbat-mapper/control-measures";
 import { isEqual } from "es-toolkit";
 import { getSizeAnchor, isTacticalDrawAbortError } from "@orbat-mapper/tactical-draw";
 import type {
+  CollocationEditSession,
   EditMode,
   EditSession,
   GraphicEditSession,
   ImageGraphic,
   Marker,
+  NoteGraphic,
   PointSymbol,
 } from "@orbat-mapper/tactical-draw";
 import type { TScenario } from "@/scenariostore";
@@ -66,7 +70,7 @@ type LiveEditSession = EditSession | GraphicEditSession<PointSymbol>;
 
 export interface UseControlMeasureEditSessionOptions {
   scenario: TScenario;
-  /** Re-read on every use: the façade is rebuilt on every basemap swap. */
+  /** Re-read on every use: the surface comes and goes with the map view. */
   surface: () => TacticalDrawSurface | undefined | null;
   /** The settle-first feed for tactical drawing. */
   renderFeed?: TacticalGraphicRenderFeed | null;
@@ -99,6 +103,14 @@ export interface ControlMeasureEditSession {
   setWidthGrips(enabled: boolean): void;
   resetVertexWidths(): void;
   /**
+   * Whether the open graphic can be run the other way: its kind has a direction and
+   * the working geometry allows it (a Flow Arrow whose tip carries other flows does
+   * not).
+   */
+  readonly canReverse: Ref<boolean>;
+  /** Run the open graphic the other way, as one in-session undo step. */
+  reverse(): void;
+  /**
    * The engine's sub-selected part of a graphic drawn in parts (a Flow or Split
    * Arrow's flow); `undefined` for kinds without parts. View state: remembered across
    * the protective reopen a panel write causes, so the panel keeps its flow.
@@ -111,8 +123,8 @@ export interface ControlMeasureEditSession {
   readonly selectedParts: Ref<readonly number[]>;
   /**
    * The open session's working points and options, which reach the store only when
-   * the edit settles. The panel reads them while editing, so a flow pulled out on the
-   * map shows up at once. Only arrows drawn as flows track it; `null` otherwise.
+   * the edit settles. The panel reads them while editing, so a flow pulled out or a
+   * radius dragged on the map shows up at once. `null` when no control measure is open.
    */
   readonly liveShape: ShallowRef<{
     controlPoints: Position[];
@@ -154,7 +166,9 @@ function asControlMeasureEditSession(
     | EditSession
     | GraphicEditSession<PointSymbol>
     | GraphicEditSession<ImageGraphic>
-    | GraphicEditSession<Marker>,
+    | GraphicEditSession<Marker>
+    | GraphicEditSession<NoteGraphic>
+    | CollocationEditSession,
 ): EditSession | null {
   return "controlPoints" in live ? live : null;
 }
@@ -172,6 +186,7 @@ export function useControlMeasureEditSession(
   const widthGrips = ref(false);
   const supportsWidthGrips = ref(false);
   const canResetVertexWidths = ref(false);
+  const canReverse = ref(false);
   /** The open session's per-vertex width option keys; empty when it has none. */
   let widthKeys: readonly string[] = [];
   /** A Flow Arrow keeps its point widths on each flow instead. */
@@ -212,6 +227,32 @@ export function useControlMeasureEditSession(
         ? clearAllFlowPointWidths(session.workingGraphic.options as FlowArrowOptions)
         : Object.fromEntries(widthKeys.map((key) => [key, undefined])),
     );
+  }
+
+  /** The open session's graphic run the other way; `null` when it cannot be. */
+  function reversal(session: EditSession) {
+    const graphic = session.workingGraphic;
+    if (!canReverseControlMeasure(graphic.kind)) return null;
+    return reverseControlMeasure({
+      kind: graphic.kind,
+      controlPoints: session.controlPoints,
+      options: graphic.options ?? {},
+      amplifierPlacements: graphic.amplifierPlacements,
+    });
+  }
+
+  function reverse() {
+    const session = controlMeasureSession();
+    const edit = session && reversal(session);
+    if (!session || !edit) return;
+    session.updateGraphic((graphic) => ({
+      ...graphic,
+      controlPoints: edit.controlPoints,
+      options: edit.options,
+      // A corridor's segment labels are renumbered with its points, so a moved
+      // label stays on its segment in the same undo step.
+      ...(edit.amplifierPlacements && { amplifierPlacements: edit.amplifierPlacements }),
+    }));
   }
 
   /**
@@ -262,6 +303,7 @@ export function useControlMeasureEditSession(
     canAddFlow.value = false;
     if (addFlowArmed.value) setAddFlowArmed(false);
     canResetVertexWidths.value = false;
+    canReverse.value = false;
     settleReason = undefined;
     canUndo.value = false;
     canRedo.value = false;
@@ -333,7 +375,7 @@ export function useControlMeasureEditSession(
         notifySettled(true, itemId, settleReason);
       })
       .catch((error) => {
-        // Abort is a normal outcome — a destroyed façade, a basemap swap mid-gesture.
+        // Abort is a normal outcome — Escape, or the surface destroyed mid-gesture.
         // Nothing was folded, because `onCommit` never fired.
         if (!isTacticalDrawAbortError(error)) {
           console.error(`[${logTag}] edit session failed`, error);
@@ -413,7 +455,7 @@ export function useControlMeasureEditSession(
         const editSession = asControlMeasureEditSession(opened);
         if (!editSession) return;
         adopt(editSession);
-        widthKeys = getControlMeasureVertexAlignedOptions(startMeasure.kind);
+        widthKeys = getControlMeasureVertexWidthOptions(startMeasure.kind);
         flowWidths = startMeasure.kind === "flow-arrow";
         supportsWidthGrips.value = hasControlMeasureDetailHandles(startMeasure.kind);
         canAddFlow.value = getControlMeasureModifierDrag(startMeasure.kind) !== null;
@@ -424,10 +466,7 @@ export function useControlMeasureEditSession(
             ? hasAnyFlowPointWidths((options ?? {}) as FlowArrowOptions)
             : widthKeys.some((key) => Array.isArray(options?.[key]));
         };
-        const tracksShape =
-          startMeasure.kind === "flow-arrow" || startMeasure.kind === "split-arrow";
         const readShape = () => {
-          if (!tracksShape) return;
           liveShape.value = {
             controlPoints: editSession.controlPoints.map((point) => [...point]),
             options: { ...(editSession.workingGraphic.options ?? {}) },
@@ -436,11 +475,25 @@ export function useControlMeasureEditSession(
         const flowCount = () =>
           (editSession.workingGraphic.options as { flows?: unknown[] } | undefined)?.flows
             ?.length ?? 1;
+        // The engine refuses a reversal by point count and options, never by where
+        // the points are, so a drag (new points every tick) need not re-ask it.
+        const reversibleKind = canReverseControlMeasure(startMeasure.kind);
+        let reverseKey: [number, unknown] | null = null;
+        const readReverse = () => {
+          if (!reversibleKind) return;
+          const graphic = editSession.workingGraphic;
+          const key: [number, unknown] = [graphic.controlPoints.length, graphic.options];
+          if (reverseKey && reverseKey[0] === key[0] && reverseKey[1] === key[1]) return;
+          reverseKey = key;
+          canReverse.value = reversal(editSession) !== null;
+        };
         readWidths();
         readShape();
+        readReverse();
         editSession.onChange(() => {
           readWidths();
           readShape();
+          readReverse();
           selectedPartsFlowCount = flowCount();
           // A change while armed is the armed press doing its work: one-shot.
           if (addFlowArmed.value) setAddFlowArmed(false);
@@ -509,6 +562,8 @@ export function useControlMeasureEditSession(
     canResetVertexWidths,
     setWidthGrips,
     resetVertexWidths,
+    canReverse,
+    reverse,
     selectedPart,
     selectedParts,
     liveShape,

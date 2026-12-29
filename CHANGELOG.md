@@ -2,6 +2,57 @@
 
 All notable changes to this project will be documented in this file.
 
+## December 2026
+
+### Added
+
+- Added Unit halo to the View menu and the map context menu. It sets how unit symbols stand out from the base map: None, Hard outline (the white outline used until now, and still the default) or Soft glow. With Soft glow, the menu also offers its color, blur, spread, opacity, edge, text halo and text halo opacity, and a reset to the defaults. The choices belong to this device, and image exports include the glow.
+- Custom unit symbols now get the Hard outline unit halo too: a white outline around the image's shape, as wide as on the other unit symbols.
+- Added width, color and opacity settings for the Hard outline unit halo, in the Unit halo menu. They apply to the outline of every unit symbol and to the outline of its text.
+- Text to ORBAT now keeps the hierarchy of text pasted or dragged from Word, Word for the web, Google Docs and web pages. List levels and paragraph indents become indentation, and the bullets and numbers are left out.
+- Text to ORBAT can now indent many lines at once. Ctrl+click (⌘+click on a Mac) puts a cursor on more lines, also lines that are not next to each other, Alt+drag puts one on each line of a block, and Ctrl+D (⌘+D) selects the next place the selected word occurs. Tab and Shift+Tab then indent or outdent all these lines in one step. Tab now indents the whole line wherever the cursor is in it.
+- Added airspace corridors to the control measures: Air Corridor, Low-Level Transit Route, Minimum-Risk Route, Safe Lane, Standard Use Army Aircraft Flight Route, Transit Corridor and Special Corridor. A corridor runs through its anchor points at a true ground width, with an ACP circle at each point, a label on every segment and a Name/Width/Min Alt/Max Alt/DTG box. A new corridor starts at a width that suits the zoom it is drawn at. The Amplifiers tab edits the width and the minimum and maximum altitudes in feet or meters, each altitude with its AGL/MSL datum, and turns the anchor points and the information box on or off. Air corridors in MilX files now import at their width.
+- Added the Trip Wire to the control measures. MilX files now import it.
+- Added the Range, Range Rings and Range Sector measurement graphics, drawn from the Graphics tab or from new buttons in the measurement toolbar. Range is a ruler, scale bar, dimension line or range and bearing arrow along a route; Range Rings and Range Sector draw rings at a set interval or at listed radii, with optional tinted bands, spokes and labels, in kilometres, metres, nautical miles, statute miles or feet. Unlike Length and Area measurements, they are kept in the scenario. Their Style tab has fields to type an exact range, radius or bearing, which reshape the graphic as one undo step.
+- Added the Ellipse, Arc, Corridor and Orbit generic graphics. An Ellipse or Arc takes two clicks, the center and the end of its long axis, and grips then set each radius. A Corridor follows a centerline at a set width, and an Orbit is a racetrack between two points.
+- Added the elliptical maritime areas Launch Area, Defended Area and Ship Area of Interest. Launch and Defended Areas have a Doctrinal color option, which draws them in the orange or gray that MIL-STD-2525E allows, over a transparent fill.
+- MilX files now import their ellipses, and free-drawn shapes keep their hatched fills. Filled shapes drawn without an outline stay without one, unless they have a label.
+- Range Rings and Range Sector can now run their labels along the ring, or bend them to it, with Label orientation in the Style tab.
+- The command palette now finds control measures. Picking one starts drawing it, and the scenario's own units and items are listed before control measures and actions unless they only match weakly.
+- Added Map color to Labs in the MapLibre view, an experimental color grade on the map. Pick a look such as Muted, Dusk, Night, Night vision, Thermal or Red light, or a just-for-fun one such as CRT, Comic, Old paper, VHS or Glitch, and fine-tune brightness, contrast, saturation, gamma, tint and the effects with sliders. It grades the basemap only, so units and drawings keep their colors, or the whole map. Hold Compare to see the original colors. The choice belongs to this device and is not saved with the scenario.
+
+### Changed
+
+- A Sector whose second point is on its center is now a pie slice, and one whose two edges share an azimuth is a full ring.
+- Hillshading now lies under the base map's lines and labels instead of over the whole base map, so steep slopes no longer dim roads, borders, coastlines and labels. On Esri World Imagery the imagery keeps its colour over the shading.
+- Each hillshade colour now has its own opacity, and a base map can suggest its own hillshade look: Phosphor and Phosphor amber shade relief in their dim line colour. The map follows the base map's look until the hillshade settings are changed, and "Use basemap look" replaces "Reset hillshade". Settings changed in an earlier version are kept.
+- The start page loads faster: the control measures library is now loaded only when a scenario is opened.
+- Each export format now keeps its own settings, so changing an option for one format, such as Include units for KML, no longer changes it for GeoJSON or MilX. Settings chosen in an earlier version are kept.
+- XLSX export now opens the save dialog, like the other formats, instead of downloading the file straight away. GeoJSON export suggests the file name scenario.json and offers a JSON filter in the save dialog.
+- The export dialog now remembers the format you exported or cancelled with, not the last one you clicked.
+- Share scenario online now always encrypts the scenario in your browser before it is uploaded. The key is only in the link, after the `#`, so the server cannot read the scenario, and anyone with the full link can open it. A password is now an optional extra layer: turn on Also require a password. Links shared before this change still open until they expire.
+
+### Fixed
+
+- Fixed importing a zipped MilX file (`.milxlyz`) with several layer files: all of them are now imported, not only the first.
+- Fixed turning or scaling a Sector or Range Sector with the transform box changing its sweep and radii.
+- Fixed drawing or editing a long Range Sector swapping its edges or turning it into an almost full circle.
+- Fixed changing an option of a control measure while its shape was being edited undoing a size just dragged on the map, such as an air corridor's width.
+- Fixed dragging a control measure on the globe changing its size and shape when it moved toward the poles. It now keeps its size and shape.
+- Fixed selection boxes and outlines bowing toward the equator on the globe. They now stay straight.
+- Fixed the boxes around boxed control measure labels being far bigger than their text, and keeping large corners when zoomed out. The box now fits the text at every zoom.
+- Fixed the export dialog closing and reporting an export when you cancelled the save dialog. It now stays open. A failed export or save now shows an error message naming the format.
+- Fixed double-clicking Export or Copy in the export dialog making the file twice. Both buttons are disabled, with a spinner, until the file is ready.
+
+- Fixed importing force structures from DATE World (ODIN), whose new spreadsheet export no longer imported. Export the force structure with IOA Data Only and import the JSON file it downloads. Spreadsheets in the earlier DRAGON format still import.
+- Fixed DATE World (ODIN) JSON imports of larger force structures putting every unit at the same level. Units now import under their parent formations.
+- Fixed the labels above and below lines and arrows sliding while the map zooms and then jumping into place. They now stay the same distance from the line at every zoom.
+- Fixed holding an arrow key or +/- to move the map pausing briefly after the first step. The map now moves smoothly from the moment the key is pressed, and keys held together combine, so → and ↑ pan diagonally and → and + pan and zoom at once.
+- Fixed the Soft glow unit halo leaving custom unit symbols without a glow.
+- Fixed custom unit symbols showing as a broken symbol in ORBAT charts. Charts now show the custom symbol's image, and exported SVG and PNG charts include it, also when the image is given by URL.
+- Fixed Text to ORBAT dropping the indentation of paragraphs indented with the Tab key in Google Docs when the pasted text also held a list. Each typed tab before the text is now one level.
+- Fixed control measures that cross the antimeridian drawing the long way around the world.
+
 ## November 2026
 
 ### Added
@@ -10,10 +61,21 @@ All notable changes to this project will be documented in this file.
 - Added a zoom button to layer headers in the Layers panel.
 - Added a 2D button under the map compass that levels the view while keeping the bearing. It shows only while the map is tilted.
 - Added the Atlas base map, drawn in the manner of military history atlas plates: white low ground, buff to brown elevation tints above 100, 200, 500, 1,000 and 2,000 m, pale cyan water and light grey borders. The tints use Mapterhorn elevation data online.
-- Added Atlas options to the active Atlas base map in the Layers panel and to the map context menu. Elevation bands picks where the tints start: Alpine (the default), Lowland, Upland or Highland. Show leaves out borders, cities or labels, for instance present-day borders on a historical map, and Label types hides countries, states, rivers, seas, islands or cities. The choices belong to this device, not to the scenario.
+- Added Atlas options to the active Atlas base map in the Layers panel and to the map context menu. Elevation bands picks where the tints start: Alpine (the default), Lowland, Upland or Highland. Show leaves out borders, cities, rivers, lakes and reservoirs or labels, for instance present-day borders, or a reservoir dammed after the period, on a historical map. The sea always draws. Label types hides countries, states, rivers, seas, islands or cities. The choices belong to this device, not to the scenario.
 - Added the Flow Arrow and the Split Arrow to the control measures. Hold Ctrl/⌘ and drag from a point while editing the shape to pull out a new flow, or turn on Add flow in the details panel on a touch screen. The details panel lists the flows: pick one to set its own arrowhead, widths or label, or to reverse or remove it.
 - Added selecting several flows of a Flow or Split Arrow at once: Shift or Ctrl/⌘-click the flow buttons, Shift-click flows on the map while editing the shape, or press All. A settings change or grip drag applies to every selected flow that has that field, as one undo step, and fields that differ read Mixed. A Split Arrow's Label can be set on several flows at once; the trunk keeps its own, Field T. Reverse, Detach tip and Remove flow stay single-flow.
 - Added font settings for the personnel and equipment lines in ORBAT charts, under Equipment and personnel on the Chart, Level, Branch and Units tabs. Personnel lines follow the unit label font and equipment lines follow the personnel font until set. Font settings on the Units tab now also apply to a unit's personnel and equipment lines.
+- Added the Line of Contact to the control measures, with Swap sides, LC label and Hostile color options. MilX import reads it from G*G*GLC.
+- Added Reverse direction to the shape edit section of the control measure details panel. It runs a line or arrow the other way as one Ctrl+Z step, and shows when the graphic has a direction to reverse.
+- Added a Tags list to the Details tab of the feature details panel. It shows the properties a feature brought with it from an imported file, such as GeoJSON attributes.
+- Added a Feature tooltip language setting to Map settings. With a language code such as `en`, the feature hover tooltip shows the feature's `name:en` tag when it has one, and otherwise its name. It is empty by default, and the choice belongs to this device.
+- Added Hide subordinates below to the unit menu in the ORBAT panel, the unit details menu and a new menu next to the eye button in the unit details toolbar. It keeps a unit's branch on the map down to a number of levels, a smallest echelon or both, and hides the rest as one undo step. It works on several selected units at once, and Show on map in the same menu brings the whole branch back.
+- Added a None choice to the Atlas Elevation bands, which leaves all ground white, and a Smallest place choice (Towns, Villages or Hamlets) to the Atlas options. Smallest place belongs to this device.
+- Added the Curly Bracket to the control measures. It is drawn as a filled, tapered shape by default; turn off Filled in the Style tab to draw it as a single line with a stroke width.
+- Added a Fill color section to the Map symbol tab of the unit details panel. It sets the symbol fill color of one or several selected units as one undo step, and leaves each unit's symbol and reinforced/reduced status alone. Clear custom colors, also in the unit details menu, removes the units' own fill colors so they use their side or side group color again.
+- Added the Naval base map: bright green coastlines, borders and labels on black, in the manner of a naval plotting screen.
+- Added the Phosphor and Phosphor amber flavours for vector basemap archives. They draw the Naval look from a PMTiles file on your disk, in green or amber, with monospace labels, a soft glow, dotted seas and faint scanlines.
+- Added the Phosphor amber base map, the amber version of the Phosphor base map.
 
 ### Changed
 
@@ -22,6 +84,9 @@ All notable changes to this project will be documented in this file.
 - Control measure field descriptions now open from an info button next to the field label instead of taking up space under every field.
 - Zoom to no longer zooms out, and keeps the current zoom when the map is already zoomed in close.
 - Clicking the map compass now resets only the bearing. Double-click it to also level the view.
+- The unit menu in the ORBAT panel is shorter: the Duplicate and Move choices and the branch actions (Expand all, Collapse all, Hide on map, Show on map, Hide subordinates below) are now in submenus, choices that do not apply to a unit without subordinates are left out, and Delete is last. The unit details menu has the same Branch submenu.
+- The Atlas base map now draws villages and hamlets, town dots in their labels, softer water lines and haloed area names.
+- The Naval base map is now called Phosphor, like the matching flavour for basemap archives. Scenarios and settings that use Naval open on Phosphor.
 
 ### Fixed
 
@@ -33,6 +98,8 @@ All notable changes to this project will be documented in this file.
 - Fixed personnel and equipment counts in ORBAT charts starting left of the unit name when labels are placed to the right of the symbol. Their line spacing now also follows the font size.
 - Fixed the bottom level of an ORBAT chart being drawn as a pile of overlapping units when the Levels setting was higher than the number of levels in the chart.
 - Fixed symbols in the Tree, Tree right and Tree left ORBAT chart layouts being shifted sideways by the width of their labels. Symbols on the same side of a branch now line up.
+- Fixed Text to ORBAT pattern mapping aliases in Chinese, Japanese, Korean, Cyrillic or Greek never matching a unit name. An alias such as 师 now matches inside 第1步兵师.
+- Fixed Shift-click not firing a Hellfire strike while orbiting. The click started a box zoom instead.
 
 ## October 2026
 

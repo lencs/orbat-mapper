@@ -27,6 +27,7 @@ import {
   IconRestore as ResetIcon,
   IconVectorPolyline as ShapeIcon,
 } from "@iconify-prerendered/vue-mdi";
+import { ArrowLeftRight } from "@lucide/vue";
 import { storeToRefs } from "pinia";
 import { CONTROL_MEASURE_METADATA } from "@orbat-mapper/control-measures";
 import type { ControlMeasureId } from "@orbat-mapper/control-measures";
@@ -44,7 +45,7 @@ import { getGeometryIcon } from "@/modules/scenarioeditor/featureLayerUtils";
 import {
   resolveControlMeasureControlPoints,
   resolveControlMeasureOptions,
-  resolveControlMeasureStyle,
+  resolveControlMeasureIconColor,
 } from "@/geo/controlMeasures";
 import { isSupportedGraphicKind } from "@/scenariostore/tacticalGraphics";
 import {
@@ -66,6 +67,7 @@ import ControlMeasureStyleSettings from "@/modules/scenarioeditor/ControlMeasure
 import ControlMeasureEchelonSelect from "@/modules/scenarioeditor/ControlMeasureEchelonSelect.vue";
 import ControlMeasureAmplifiers from "@/modules/scenarioeditor/ControlMeasureAmplifiers.vue";
 import ControlMeasureFlows from "@/modules/scenarioeditor/ControlMeasureFlows.vue";
+import ControlMeasureDimensionFields from "@/modules/scenarioeditor/ControlMeasureDimensionFields.vue";
 import {
   drawnFlows,
   nextFlowSelection,
@@ -158,11 +160,9 @@ const supported = computed(() =>
  * Read-time, like the layer tree's icon tint: the same projection the map renders
  * with. Nothing derived is stored.
  */
-const strokeColor = computed(() => {
-  if (!item.value) return undefined;
-  const style = resolveControlMeasureStyle(item.value);
-  return style.strokeColor ?? style.color;
-});
+const strokeColor = computed(() =>
+  item.value ? resolveControlMeasureIconColor(item.value) : undefined,
+);
 
 const kindName = computed(() => {
   const kind = item.value?.graphicKind;
@@ -198,17 +198,18 @@ const flowKind = computed(() => {
   const kind = item.value?.graphicKind;
   return kind === "flow-arrow" || kind === "split-arrow" ? kind : undefined;
 });
-// While the shape is under edit its work has not reached the store yet, so the
-// flows come from the open session.
+// While the shape is under edit its work has not reached the store yet, so points and
+// options come from the open session. An option edit writes the whole bag, so one built
+// on the stored options would undo a radius or width just dragged on the map.
 const liveShape = computed(() =>
   isEditingShape.value ? scenarioDraw.controlMeasureLiveShape.value : null,
 );
-const flowControlPoints = computed(
+const shapeControlPoints = computed(
   () =>
     liveShape.value?.controlPoints ??
     (item.value ? resolveControlMeasureControlPoints(item.value) : []),
 );
-const flowOptions = computed(
+const shapeOptions = computed(
   () =>
     (liveShape.value?.options ?? resolvedOptions.value ?? {}) as TacticalGraphicOptions,
 );
@@ -242,11 +243,11 @@ function selectFlows(parts: number[], primary: number) {
 }
 
 function patchFlows(patch: object) {
-  // Settles the open edit first, so the store then holds what `flowOptions` showed.
-  doControlMeasureOptionsUpdate({ ...flowOptions.value, ...patch });
+  // Settles the open edit first, so the store then holds what `shapeOptions` showed.
+  doControlMeasureOptionsUpdate({ ...shapeOptions.value, ...patch });
 }
 
-function applyFlowEdit(edit: {
+function applyTopologyEdit(edit: {
   controlPoints: Position[];
   options: TacticalGraphicOptions;
 }) {
@@ -314,7 +315,7 @@ const resetSizeOptions = computed(() =>
   item.value
     ? resetControlMeasureSizesForResolution(
         item.value.graphicKind,
-        resolvedOptions.value,
+        shapeOptions.value,
         engineRef.value?.draw?.adapter?.getResolution?.(),
       )
     : null,
@@ -375,7 +376,7 @@ watch(
 // number collapses the selection to its primary, as the engine's does.
 watch(
   () =>
-    flowKind.value ? drawnFlows(flowControlPoints.value, flowOptions.value).length : 0,
+    flowKind.value ? drawnFlows(shapeControlPoints.value, shapeOptions.value).length : 0,
   (count) => {
     const { primary } = panelFlows.value;
     const part = primary < count ? primary : 0;
@@ -513,9 +514,22 @@ function doDelete() {
           }}
           Ctrl+Z undoes within the edit.
         </p>
-        <Button type="button" variant="outline" size="sm" @click="toggleEditShape()">
-          Done
-        </Button>
+        <div class="flex shrink-0 items-center gap-1">
+          <Button
+            v-if="scenarioDraw.controlMeasureCanReverse.value"
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            title="Reverse direction"
+            aria-label="Reverse direction"
+            @click="scenarioDraw.reverseControlMeasure()"
+          >
+            <ArrowLeftRight />
+          </Button>
+          <Button type="button" variant="outline" size="sm" @click="toggleEditShape()">
+            Done
+          </Button>
+        </div>
       </div>
       <div class="flex items-center justify-between gap-2">
         <label class="flex items-center gap-2">
@@ -567,13 +581,13 @@ function doDelete() {
               :standard-identity="item.standardIdentity"
               :color-mode="item.colorMode"
               :status="item.status"
-              :options="resolvedOptions"
+              :options="shapeOptions"
               :show-heading="false"
               @update="doStyleUpdate"
             />
             <ControlMeasureEchelonSelect
               :graphic-kind="item.graphicKind as ControlMeasureId"
-              :options="resolvedOptions"
+              :options="shapeOptions"
               inline
               @update="doControlMeasureOptionsUpdate"
             />
@@ -590,10 +604,18 @@ function doDelete() {
               Reset size
             </Button>
           </PanelDataGrid>
+          <ControlMeasureDimensionFields
+            v-if="supported"
+            class="mt-4"
+            :graphic-kind="item.graphicKind as ControlMeasureId"
+            :control-points="shapeControlPoints"
+            :options="shapeOptions"
+            @edit="applyTopologyEdit"
+          />
           <ControlMeasureExtendedStyleSettings
             v-if="supported"
             :graphic-kind="item.graphicKind"
-            :options="resolvedOptions"
+            :options="shapeOptions"
             :get-resolution="constructionResolution"
             @update="doControlMeasureOptionsUpdate"
           />
@@ -601,8 +623,8 @@ function doDelete() {
             v-if="flowKind"
             class="mt-5"
             :graphic-kind="flowKind"
-            :control-points="flowControlPoints"
-            :options="flowOptions"
+            :control-points="shapeControlPoints"
+            :options="shapeOptions"
             :selected-part="selectedFlow"
             :selected-parts="selectedFlows"
             :editing="isEditingShape"
@@ -614,7 +636,7 @@ function doDelete() {
             @select="selectFlow"
             @select-parts="selectFlows"
             @patch="patchFlows"
-            @edit="applyFlowEdit"
+            @edit="applyTopologyEdit"
           />
         </TabsContent>
         <TabsContent value="2" class="mx-4">
@@ -622,7 +644,7 @@ function doDelete() {
             v-if="supported"
             :graphic-kind="item.graphicKind as ControlMeasureId"
             :text-amplifiers="item.textAmplifiers"
-            :options="resolvedOptions"
+            :options="shapeOptions"
             @update="doAmplifierUpdate"
             @update-options="doControlMeasureOptionsUpdate"
           />

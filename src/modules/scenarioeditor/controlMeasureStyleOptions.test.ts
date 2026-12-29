@@ -10,15 +10,17 @@ import {
   GENERIC_GRAPHICS_ENTITY,
   canAuthorFillPattern,
   canAuthorStrokeWidth,
+  canFillControlMeasureKind,
   fillPatternLabel,
+  isControlMeasureFillOn,
   isStyleableControlMeasureKind,
   newControlMeasureDefaults,
 } from "@/modules/scenarioeditor/controlMeasureStyleOptions";
 
 describe("the styling gate", () => {
-  it("covers exactly the 10 Generic Graphics kinds", () => {
+  it("covers exactly the 18 Generic Graphics kinds", () => {
     const styleable = CONTROL_MEASURE_IDS.filter(isStyleableControlMeasureKind);
-    expect(styleable).toHaveLength(10);
+    expect(styleable).toHaveLength(18);
     expect(styleable).toEqual(
       CONTROL_MEASURE_IDS.filter(
         (id) => CONTROL_MEASURE_METADATA[id].entity === GENERIC_GRAPHICS_ENTITY,
@@ -43,25 +45,55 @@ describe("the styling gate", () => {
       "polygon",
       "rectangle",
       "circle",
+      "ellipse",
       "sector",
+      "orbit",
+      "range-rings",
+      "range-sector",
     ]);
-    // The Style tab's Filled switch owns `filled`, so no kind with the param can
-    // offer it twice.
-    for (const id of CONTROL_MEASURE_IDS) {
-      const hasFilled = CONTROL_MEASURE_METADATA[id].params?.some(
-        (p) => p.key === "filled",
-      );
-      if (hasFilled) expect(canAuthorFillPattern(id)).toBe(true);
+    // Every fill-pattern kind also gets the Filled switch the pattern depends on,
+    // except the range graphics, whose `bands` option turns the fill on instead.
+    for (const id of CONTROL_MEASURE_IDS.filter(canAuthorFillPattern)) {
+      const bands = CONTROL_MEASURE_METADATA[id].params?.some((p) => p.key === "bands");
+      expect(canFillControlMeasureKind(id)).toBe(!bands);
     }
     // Styleable, but its generator pins the pattern, so the control would be inert.
     expect(canAuthorFillPattern("classic-arrow")).toBe(false);
     expect(canAuthorFillPattern("line")).toBe(false);
   });
 
+  it("knows when the fill a pattern paints is on", () => {
+    expect(isControlMeasureFillOn("polygon", { filled: true })).toBe(true);
+    expect(isControlMeasureFillOn("polygon", { filled: false })).toBe(false);
+    expect(isControlMeasureFillOn("range-rings", undefined)).toBe(false);
+    expect(isControlMeasureFillOn("range-rings", { bands: "solid" })).toBe(true);
+    expect(isControlMeasureFillOn("range-sector", { bands: "fade-out" })).toBe(true);
+  });
+
+  it("offers the Filled switch wherever the kind declares `filled`", () => {
+    // The Style tab owns `filled`, so it must show the switch for every kind with the
+    // param, including one whose fill pattern is fixed.
+    for (const id of CONTROL_MEASURE_IDS) {
+      const hasFilled = CONTROL_MEASURE_METADATA[id].params?.some(
+        (p) => p.key === "filled",
+      );
+      expect(canFillControlMeasureKind(id)).toBe(Boolean(hasFilled));
+    }
+    expect(canFillControlMeasureKind("curly-bracket")).toBe(true);
+    expect(canAuthorFillPattern("curly-bracket")).toBe(false);
+  });
+
   it("offers stroke width exactly where the registry paints a stroke", () => {
     expect(canAuthorStrokeWidth("phase-line")).toBe(true);
     expect(canAuthorStrokeWidth("polygon")).toBe(true);
     expect(canAuthorStrokeWidth("text")).toBe(false);
+  });
+
+  it("reads the options for a kind whose stroke depends on them", () => {
+    // A Curly Bracket is filled by default and then paints no stroke.
+    expect(canAuthorStrokeWidth("curly-bracket")).toBe(false);
+    expect(canAuthorStrokeWidth("curly-bracket", { filled: true })).toBe(false);
+    expect(canAuthorStrokeWidth("curly-bracket", { filled: false })).toBe(true);
   });
 });
 
@@ -133,6 +165,12 @@ describe("newControlMeasureDefaults", () => {
       expect(result.options).toEqual({ filled: true });
     },
   );
+
+  it("carries sticky filledness onto a Curly Bracket", () => {
+    expect(
+      newControlMeasureDefaults({ options: { filled: false } }, "curly-bracket").options,
+    ).toEqual({ filled: false });
+  });
 
   it("does not carry filledness onto a kind that cannot be filled", () => {
     expect(

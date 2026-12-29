@@ -17,6 +17,7 @@ import {
   ShareIcon,
   TableCellsIcon as TableIcon,
 } from "@heroicons/vue/24/outline";
+import type { ControlMeasureId } from "@orbat-mapper/control-measures";
 import { inputEventFilter } from "@/components/helpers";
 import { useRoute, useRouter } from "vue-router";
 import { useUiStore } from "@/stores/uiStore";
@@ -50,11 +51,12 @@ import {
   scenarioKeyboardOwnerKey,
   searchActionsKey,
   sidcModalKey,
+  branchCutoffModalKey,
   timeModalKey,
 } from "@/components/injects";
 import type { ScenarioKeyboardOwner } from "@/modules/scenarioeditor/useScenarioDraw";
 import type { EventSearchResult } from "@/components/types";
-import { useDateModal, useSidcModal } from "@/composables/modals";
+import { useBranchCutoffModal, useDateModal, useSidcModal } from "@/composables/modals";
 import { storeToRefs } from "pinia";
 import {
   CHART_EDIT_MODE_ROUTE,
@@ -104,6 +106,9 @@ const ExportScenarioModal = defineAsyncComponent(
 );
 
 const ImportModal = defineAsyncComponent(() => import("@/components/ImportModal.vue"));
+const HideSubordinatesDialog = defineAsyncComponent(
+  () => import("./HideSubordinatesDialog.vue"),
+);
 const ShareScenarioUrlModal = defineAsyncComponent(
   () => import("@/components/ShareScenarioUrlModal.vue"),
 );
@@ -155,6 +160,8 @@ const onFeatureSelectHook = createEventHook<{
 const onEventSelectHook = createEventHook<EventSearchResult>();
 const onPlaceSelectHook = createEventHook<PhotonSearchResult>();
 const onScenarioActionHook = createEventHook<{ action: ScenarioActions }>();
+const onControlMeasureSelectHook = createEventHook<{ kind: ControlMeasureId }>();
+const controlMeasureSearchEnabled = ref(false);
 provide(searchActionsKey, {
   onUnitSelectHook,
   onLayerSelectHook,
@@ -163,6 +170,8 @@ provide(searchActionsKey, {
   onPlaceSelectHook,
   onImageLayerSelectHook,
   onScenarioActionHook,
+  onControlMeasureSelectHook,
+  controlMeasureSearchEnabled,
 });
 
 const { state, undo, redo, canRedo, canUndo } = props.activeScenario.store;
@@ -286,6 +295,14 @@ const {
   initialReinforcedReduced,
 } = useSidcModal();
 provide(sidcModalKey, { getModalSidc });
+const {
+  showBranchCutoffModal,
+  getBranchCutoff,
+  confirmBranchCutoff,
+  cancelBranchCutoff,
+  branchCutoffUnitLabel,
+} = useBranchCutoffModal();
+provide(branchCutoffModalKey, { getBranchCutoff });
 
 onUnmounted(() => {
   useTitle(originalTitle);
@@ -668,6 +685,7 @@ if (firstOverlayLayerId) {
       @select-event="onEventSelect"
       @select-place="onPlaceSelectHook.trigger($event)"
       @select-action="onScenarioAction"
+      @select-control-measure="onControlMeasureSelectHook.trigger({ kind: $event })"
     />
     <LoadScenarioDialog
       v-if="showLoadModal"
@@ -700,6 +718,12 @@ if (firstOverlayLayerId) {
     />
     <ExportScenarioModal v-if="showExportModal" v-model="showExportModal" />
     <ImportModal v-if="showImportModal" v-model="showImportModal" />
+    <HideSubordinatesDialog
+      v-if="showBranchCutoffModal"
+      :unit-label="branchCutoffUnitLabel"
+      @confirm="confirmBranchCutoff"
+      @cancel="cancelBranchCutoff"
+    />
     <ShareScenarioUrlModal v-if="showShareUrlModal" v-model="showShareUrlModal" />
     <ShareScenarioModal v-if="showShareModal" v-model="showShareModal" />
     <EncryptScenarioModal v-if="showEncryptModal" v-model="showEncryptModal" />

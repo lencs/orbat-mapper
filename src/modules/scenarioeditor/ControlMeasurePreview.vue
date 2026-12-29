@@ -124,9 +124,11 @@ function textBackgroundWidth(shape: PreviewShape): number {
       <path
         v-else-if="shape.type === 'polygon'"
         :d="shape.d"
-        stroke="currentColor"
+        :stroke="shape.stroked === false ? 'none' : 'currentColor'"
         :stroke-width="strokeWidth"
         :fill="fillFor(shape)"
+        :fill-opacity="shape.fillOpacity"
+        :fill-rule="shape.fillRule"
         :vector-effect="nonScalingStroke ? 'non-scaling-stroke' : undefined"
       />
       <circle
@@ -138,7 +140,7 @@ function textBackgroundWidth(shape: PreviewShape): number {
       />
       <g
         v-else-if="shape.type === 'text' && shape.cx !== undefined"
-        :transform="svgTextTransform(shape)"
+        :transform="svgTextTransform(shape, labelFontSize(shape))"
       >
         <rect
           v-if="shape.textBackground"
