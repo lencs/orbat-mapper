@@ -3,7 +3,11 @@ import type { NState, NUnit } from "@/types/internalModels";
 import { mergeArray, nanoid } from "@/utils";
 import { klona } from "klona";
 import type { EntityId, HistoryAction } from "@/types/base";
-import { createInitialState, updateCurrentUnitState } from "@/scenariostore/time";
+import {
+  createInitialState,
+  unitStateAt,
+  updateCurrentUnitState,
+} from "@/scenariostore/time";
 import type { State, StateAdd } from "@/types/scenarioModels";
 import { type Position } from "@/types/scenarioGeoModels";
 import {
@@ -64,6 +68,39 @@ function isNotEmptyState(state: NState) {
   return Object.entries(state).some(
     ([key, value]) => key !== "id" && key !== "t" && value !== undefined,
   );
+}
+
+function insertStateAt(state: NState[], entry: NState, afterEqualTime: boolean) {
+  const index = state.findIndex((s) => (afterEqualTime ? s.t > entry.t : s.t >= entry.t));
+  if (index < 0) state.push(entry);
+  else state.splice(index, 0, entry);
+}
+
+/** Records `location` at `t`, before any other entry already at that time. */
+function insertLocationAt(state: NState[], t: number, location: Position) {
+  insertStateAt(state, { id: nanoid(), t, location }, false);
+}
+
+/**
+ * Takes the unit off the map at `t`. A location already recorded at `t` is kept, so
+ * the unit still arrives there; the removal is a later entry at the same time.
+ */
+function placeRemovalAt(state: NState[], t: number) {
+  if (state.some((entry) => entry.t === t && entry.location === null)) return;
+
+  const locationAtT = state.some((entry) => entry.t === t && entry.location);
+  if (locationAtT) {
+    insertStateAt(state, { id: nanoid(), t, location: null }, true);
+    return;
+  }
+
+  const existing = state.find((entry) => entry.t === t);
+  if (existing) {
+    existing.location = null;
+    return;
+  }
+
+  insertStateAt(state, { id: nanoid(), t, location: null }, false);
 }
 
 /**
@@ -191,20 +228,29 @@ export function useUnitStateManipulations(store: NewScenarioStore) {
 
   // Takes the unit off the map from time t. Later planned moves are dropped too, since
   // they would put the unit back on the map. Their other content, such as a status, stays.
+  // A Remove from map entry is not a destination, so a unit in transit is first pinned
+  // at its current location; otherwise the unfinished leg would snap back.
   function removeUnitFromMap(unitId: EntityId, t: number) {
+    const unit = state.unitMap[unitId];
+    if (!unit) return;
+    const current = unitStateAt(unit, t);
+    const locationAlreadyAtT = unit.state?.some(
+      (entry) => entry.t === t && entry.location,
+    );
+    // At a waypoint time the next leg can already be marked interpolated, but the
+    // arrival location is already recorded, so pinning would duplicate it.
+    const pinLocation =
+      current?.type === "interpolated" && current.location && !locationAlreadyAtT
+        ? klona(current.location)
+        : undefined;
+
     update(
       (s) => {
         const u = s.unitMap[unitId];
         if (!u) return;
         if (!u.state) u.state = [];
-        const index = u.state.findIndex((entry) => entry.t >= t);
-        if (u.state[index]?.t === t) {
-          u.state[index].location = null;
-        } else {
-          const entry: NState = { id: nanoid(), t, location: null };
-          if (index < 0) u.state.push(entry);
-          else u.state.splice(index, 0, entry);
-        }
+        if (pinLocation) insertLocationAt(u.state, t, pinLocation);
+        placeRemovalAt(u.state, t);
         for (const entry of u.state) {
           if (entry.t < t) continue;
           if (entry.t > t) delete entry.location;

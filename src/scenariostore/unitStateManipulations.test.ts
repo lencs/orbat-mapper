@@ -6,7 +6,7 @@ import {
 } from "./unitStateManipulations";
 import type { NState, NUnit } from "@/types/internalModels";
 import { useNewScenarioStore } from "@/scenariostore/newScenarioStore";
-import { updateCurrentUnitState } from "@/scenariostore/time";
+import { unitStateAt, updateCurrentUnitState } from "@/scenariostore/time";
 
 function createUnit(state: NState[]): NUnit {
   return {
@@ -116,12 +116,14 @@ describe("removeUnitFromMap", () => {
     const store = createStore(plannedMoves);
     const actions = useUnitStateManipulations(store);
     const unit = () => store.state.unitMap["unit-1"];
+    const pinned = unitStateAt(unit(), 150)?.location;
 
     actions.removeUnitFromMap("unit-1", 150);
 
     expect(withoutUndefined(unit().state)).toEqual([
       { id: "a", t: 0, location: [0, 0] },
       { id: "b", t: 100, location: [1, 0] },
+      { id: expect.any(String), t: 150, location: pinned },
       { id: expect.any(String), t: 150, location: null },
       { id: "c", t: 200, title: "Leg 2" },
     ]);
@@ -134,15 +136,61 @@ describe("removeUnitFromMap", () => {
     expect(unit().state?.map((s) => s.id)).toEqual(["a", "b", "c", "d"]);
   });
 
-  it("clears the location of an entry already at that time", () => {
+  it("keeps the unfinished leg up to the removal time", () => {
+    const store = createStore([
+      { id: "a", t: 0, location: [0, 0] },
+      { id: "b", t: 100, location: [10, 0] },
+    ]);
+    const actions = useUnitStateManipulations(store);
+    const unit = () => store.state.unitMap["unit-1"];
+    const midLeg = unitStateAt(unit(), 50)?.location;
+    expect(unitStateAt(unit(), 50)?.type).toBe("interpolated");
+
+    actions.removeUnitFromMap("unit-1", 50);
+
+    expect(withoutUndefined(unit().state)).toEqual([
+      { id: "a", t: 0, location: [0, 0] },
+      { id: expect.any(String), t: 50, location: midLeg },
+      { id: expect.any(String), t: 50, location: null },
+    ]);
+    updateCurrentUnitState(unit(), 25, { force: true });
+    expect(unit()._state?.type).toBe("interpolated");
+    expect(unit()._state?.location?.[0]).toBeCloseTo((midLeg?.[0] ?? 0) / 2, 2);
+    expect(unit()._state?.location).not.toEqual([0, 0]);
+    updateCurrentUnitState(unit(), 50, { force: true });
+    expect(unit()._state?.location).toBeNull();
+  });
+
+  it("does not pin a location when the unit is already sitting still", () => {
+    const store = createStore([
+      { id: "a", t: 0, location: [0, 0] },
+      { id: "b", t: 100, location: [1, 0], interpolate: false },
+    ]);
+    const actions = useUnitStateManipulations(store);
+
+    actions.removeUnitFromMap("unit-1", 50);
+
+    expect(withoutUndefined(store.state.unitMap["unit-1"].state)).toEqual([
+      { id: "a", t: 0, location: [0, 0] },
+      { id: expect.any(String), t: 50, location: null },
+    ]);
+  });
+
+  it("keeps a location already recorded at that time, then removes the unit", () => {
     const store = createStore(plannedMoves);
     const actions = useUnitStateManipulations(store);
+    const unit = () => store.state.unitMap["unit-1"];
 
     actions.removeUnitFromMap("unit-1", 200);
 
-    expect(withoutUndefined(store.state.unitMap["unit-1"].state?.slice(2))).toEqual([
-      { id: "c", t: 200, location: null, title: "Leg 2" },
+    expect(withoutUndefined(unit().state?.slice(2))).toEqual([
+      { id: "c", t: 200, location: [2, 0], title: "Leg 2" },
+      { id: expect.any(String), t: 200, location: null },
     ]);
+    updateCurrentUnitState(unit(), 150, { force: true });
+    expect(unit()._state?.type).toBe("interpolated");
+    updateCurrentUnitState(unit(), 200, { force: true });
+    expect(unit()._state?.location).toBeNull();
   });
 });
 
